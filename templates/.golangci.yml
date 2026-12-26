@@ -1,0 +1,225 @@
+# Companion golangci-lint v2 configuration for go-monolith-craft + antislop-go.
+# Customize `YOUR_MODULE_PATH` under `depguard` to match your repository's go.mod module path.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+formatters:
+  enable:
+    - gofmt
+    - gofumpt
+    - goimports
+  settings:
+    gofumpt:
+      extra-rules: true
+
+linters:
+  default: none
+  enable:
+    # Correctness, error discipline, & resource safety
+    - errcheck
+    - errorlint
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - bodyclose
+    - rowserrcheck
+    - sqlclosecheck
+    - nilerr
+    - nilnil
+    - exhaustive
+    - contextcheck
+    - containedctx
+    - noctx
+    - wrapcheck
+
+    # Anti-slop & architectural hygiene
+    - depguard
+    - forbidigo
+    - gochecknoinits
+    - gocritic
+    - revive
+    - sloglint
+    - whitespace
+    - nlreturn
+    - unconvert
+    - unparam
+    - wastedassign
+    - gocognit
+    - misspell
+
+  settings:
+    errcheck:
+      check-type-assertions: true
+      check-blank: true
+
+    errorlint:
+      errorf: true
+      asserts: true
+      comparison: true
+
+    exhaustive:
+      default-signifies-exhaustive: true
+
+    gocognit:
+      min-complexity: 20
+
+    sloglint:
+      no-mixed-args: true
+      kv-only: true
+      attr-only: false
+      context: scope
+      static-msg: true
+
+    wrapcheck:
+      ignore-sigs:
+        - .Errorf(
+        - errors.New(
+        - errors.Unwrap(
+        - errors.Join(
+        - .NewSlugError(
+        - .NewAuthorizationError(
+        - .NewIncorrectInputError(
+        - middleware.Permanent(
+        - middleware.RetryAfter(
+
+    revive:
+      rules:
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: error-return
+        - name: error-strings
+        - name: error-naming
+        - name: exported
+        - name: if-return
+        - name: var-naming
+        - name: empty-block
+        - name: superfluous-else
+        - name: unreachable-code
+        - name: early-return
+
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: '^fmt\.Print'
+          msg: "Use structured log/slog instead of fmt.Print* in backend services."
+        - pattern: '^log\.Print'
+          msg: "Use structured log/slog instead of stdlib log.Print*."
+        - pattern: '^os\.Exit$'
+          msg: "Call os.Exit only once at the top level of main() after run(ctx) returns."
+        - pattern: '^time\.Sleep$'
+          msg: "Avoid time.Sleep; use context-aware timers, router.Running(), or Watermill delay/requeuer."
+        - pattern: '^http\.(ListenAndServe|ListenAndServeTLS|Get|Post|PostForm|Head)$'
+          msg: "Use an explicit &http.Server{ReadHeaderTimeout: ...} or tuned *http.Client instead of unbounded net/http defaults."
+        - pattern: '^runtime\.ReadMemStats$'
+          msg: "runtime.ReadMemStats triggers Stop-The-World pauses; use lock-free runtime/metrics instead."
+        - pattern: '^pgx\.RowTo(AddrOf)?StructByName'
+          msg: "Avoid reflection-based pgx.RowToStructByName*; pass an explicit zero-reflection scan func to pgx.CollectRows."
+        - pattern: '^bson\.M$'
+          msg: "Avoid untyped bson.M (map[string]any); use typed persistence structs and bson.D filters."
+        - pattern: '\.AutoMigrate$'
+          msg: "Never use ORM AutoMigrate; manage schemas via versioned pure .sql migrations."
+
+    depguard:
+      rules:
+        no-mocking-or-legacy:
+          files:
+            - "$all"
+          deny:
+            - pkg: "go.uber.org/mock/gomock"
+              desc: "Use narrow consumer interfaces and faithful in-memory fakes instead of mocking frameworks."
+            - pkg: "github.com/golang/mock/gomock"
+              desc: "Use narrow consumer interfaces and faithful in-memory fakes instead of mocking frameworks."
+            - pkg: "github.com/stretchr/testify/mock"
+              desc: "Use narrow consumer interfaces and faithful in-memory fakes instead of mocking frameworks."
+            - pkg: "github.com/agiledragon/gomonkey"
+              desc: "Never monkey-patch packages in tests."
+            - pkg: "bou.ke/monkey"
+              desc: "Never monkey-patch packages in tests."
+            - pkg: "github.com/gogo/protobuf"
+              desc: "Use official google.golang.org/protobuf."
+            - pkg: "github.com/pkg/errors"
+              desc: "Use stdlib errors + fmt.Errorf(%w)."
+
+        restricted-persistence-tooling:
+          files:
+            - "$all"
+            - "!**/*_bridge.go"
+            - "!**/*_sqlite_cgo.go"
+          deny:
+            - pkg: "gorm.io/"
+              desc: "ORMs are banned; use native SQLite (ncruces/go-sqlite3), pgx/v5, or mongo-driver/v2 with explicit scanners."
+            - pkg: "entgo.io/ent"
+              desc: "ORMs are banned; use native SQLite (ncruces/go-sqlite3), pgx/v5, or mongo-driver/v2 with explicit scanners."
+            - pkg: "github.com/uptrace/bun"
+              desc: "ORMs are banned; use native SQLite (ncruces/go-sqlite3), pgx/v5, or mongo-driver/v2 with explicit scanners."
+            - pkg: "github.com/go-pg/pg"
+              desc: "ORMs are banned; use native pgx/v5 with explicit scanners."
+            - pkg: "xorm.io/xorm"
+              desc: "ORMs are banned; use native SQLite or pgx/v5 with explicit scanners."
+            - pkg: "github.com/jmoiron/sqlx"
+              desc: "Reflection SQL mappers are banned; use native pgx/v5 or native SQLite Conn/Stmt explicit scanners."
+            - pkg: "github.com/georgysavva/scany"
+              desc: "Reflection SQL mappers are banned; use explicit zero-reflection scanner functions."
+            - pkg: "github.com/blockloop/scan"
+              desc: "Reflection SQL mappers are banned; use explicit zero-reflection scanner functions."
+            - pkg: "database/sql"
+              desc: "Avoid database/sql boxing/reflection; use ncruces/go-sqlite3 or pgx/v5 directly (isolate unavoidable *sql.DB bridges in *_bridge.go or Choice #2 CGO SQLite in *_sqlite_cgo.go)."
+            - pkg: "github.com/mattn/go-sqlite3"
+              desc: "Default to CGO-free ncruces/go-sqlite3; isolate justified Choice #2 CGO mattn/go-sqlite3 + sqlitebp escalation inside *_sqlite_cgo.go."
+            - pkg: "github.com/lib/pq"
+              desc: "Legacy maintenance-only Postgres driver is banned; use native github.com/jackc/pgx/v5/pgxpool (or pgx/v5/stdlib in *_bridge.go)."
+
+        domain-purity:
+          files:
+            - "**/domain/**/*.go"
+            - "!**/domain/**/*_test.go"
+          deny:
+            - pkg: "net/http"
+              desc: "Domain layer must remain transport-agnostic."
+            - pkg: "database/sql"
+              desc: "Domain layer must remain persistence-agnostic."
+            - pkg: "github.com/jackc/pgx"
+              desc: "Domain layer must remain persistence-agnostic."
+            - pkg: "github.com/jmoiron/sqlx"
+              desc: "Domain layer must remain persistence-agnostic."
+            - pkg: "gorm.io/gorm"
+              desc: "Domain layer must remain persistence-agnostic; avoid ORMs."
+            - pkg: "github.com/ThreeDotsLabs/watermill"
+              desc: "Domain layer must remain broker-agnostic."
+            - pkg: "google.golang.org/grpc"
+              desc: "Domain layer must remain transport-agnostic."
+
+        app-isolation:
+          files:
+            - "**/app/**/*.go"
+            - "**/usecase/**/*.go"
+            - "!**/*_test.go"
+          deny:
+            - pkg: "net/http"
+              desc: "Application layer must not depend on HTTP transport or status codes."
+            - pkg: "database/sql"
+              desc: "Application layer must depend on domain repository interfaces, not SQL drivers."
+            - pkg: "github.com/jackc/pgx"
+              desc: "Application layer must depend on domain repository interfaces, not pgx."
+            - pkg: "google.golang.org/grpc"
+              desc: "Application layer must depend on narrow service ports, not gRPC directly."
+
+  exclusions:
+    generated: lax
+    paths:
+      - "tools/antislop-go"
+      - ".*\\.gen\\.go$"
+      - ".*\\.pb\\.go$"
+    rules:
+      - path: "_test\\.go"
+        linters:
+          - wrapcheck
+          - gocognit
+          - nlreturn
+      - path: "^cmd/.*/main\\.go$"
+        linters:
+          - forbidigo
